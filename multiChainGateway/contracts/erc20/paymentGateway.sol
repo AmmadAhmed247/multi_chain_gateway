@@ -1,52 +1,84 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-contract PayGateway {
+interface IERC20 {
+    function transfer(address to, uint256 amount) external returns (bool);
+    function balanceOf(address account) external view returns (uint256);
+    function transferFrom(address from, address to, uint256 amount) external returns (bool);
+}
+
+contract MultiChainGateway {
     address[] public owners;
     uint256 public requiredSignatures;
-    
+
     struct WithdrawalRequest {
+        address token;    
         address to;
         uint256 amount;
-        uint256 signatures;
+        uint256 signaturesCount;
         bool executed;
     }
-    
+
     WithdrawalRequest[] public requests;
-    mapping(uint256 => mapping(address => bool)) public hasSigned;
-    mapping(address => bool) public isOwner;
+    mapping(uint256 => mapping(address => bool)) public isSigned;
 
-    event PaymentReceived(address indexed customer, uint256 amount);
-
-    constructor(address[] memory _owners, uint256 _required) {
+    constructor(address[] memory _owners, uint256 _requiredSignatures) {
         owners = _owners;
-        requiredSignatures = _required;
-        for(uint i=0; i < _owners.length; i++) isOwner[_owners[i]] = true;
+        requiredSignatures = _requiredSignatures;
     }
 
-    // 1. Customer pays here
-    receive() external payable {
-        emit PaymentReceived(msg.sender, msg.value);
+    receive() external payable {}
+
+    function depositERC20(address _token, uint256 _amount) external {
+        bool success = IERC20(_token).transferFrom(msg.sender, address(this), _amount);
+        require(success, "Token Transfer Failed");
     }
 
-    // 2. Merchant starts a withdrawal
-    function requestWithdrawal(address _to, uint256 _amount) external {
-        require(isOwner[msg.sender], "Not an owner");
-        requests.push(WithdrawalRequest(_to, _amount, 0, false));
+    function createWithdrawalRequest(address _token, address _to, uint256 _amount) external {
+        require(isOwner(msg.sender), "Not owner");
+        requests.push(WithdrawalRequest({
+            token: _token,
+            to: _to,
+            amount: _amount,
+            signaturesCount: 0,
+            executed: false
+        }));
     }
 
-    // 3. Other owners sign it
-    function signWithdrawal(uint256 _id) external {
-        require(isOwner[msg.sender], "Not an owner");
-        require(!hasSigned[_id][msg.sender], "Already signed");
+    function signWithdrawal(uint256 _requestId) external {
+        require(isOwner(msg.sender), "Not Owner");
+        require(!isSigned[_requestId][msg.sender], "Already Signed");
         
-        requests[_id].signatures += 1;
-        hasSigned[_id][msg.sender] = true;
+        WithdrawalRequest storage req = requests[_requestId];
+        require(!req.executed, "Already Executed");
 
-        if (requests[_id].signatures >= requiredSignatures && !requests[_id].executed) {
-            requests[_id].executed = true;
-            (bool success, ) = payable(requests[_id].to).call{value: requests[_id].amount}("");
-            require(success, "Transfer failed");
+        req.signaturesCount++;
+        isSigned[_requestId][msg.sender] = true;
+
+        if (req.signaturesCount >= requiredSignatures) {
+            executeWithdrawal(_requestId);
         }
+    }
+
+    function executeWithdrawal(uint256 _requestId) internal {
+        WithdrawalRequest storage req = requests[_requestId];
+        require(!req.executed, "Already done");
+        
+        req.executed = true; 
+
+        if (req.token == address(0)) {
+            (bool success, ) = payable(req.to).call{value: req.amount}("");
+            require(success, "ETH Transfer Failed");
+        } else {
+            bool success = IERC20(req.token).transfer(req.to, req.amount);
+            require(success, "ERC20 Transfer Failed");
+        }
+    }
+
+    function isOwner(address _addr) public view returns (bool) {
+        for (uint256 i = 0; i < owners.length; i++) {
+            if (owners[i] == _addr) return true;
+        }
+        return false;
     }
 }

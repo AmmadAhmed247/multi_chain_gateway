@@ -1,26 +1,30 @@
-import * as hre from "hardhat";
+import { Wallet } from "zksync-ethers"
 
-async function main() {
-  const contractAddress = "0x8726b70F27A9E2c14844112428362aFff6599a22";
-  const owner1 = "0x0fFDd42368714d1D7590778a27b714B594b9d9C3";
-  const owner2 = "0x645145f71c22e2EBcD4fcf2c6D300b321cA37D3b";
-  const threshold = 2;
+import { Deployer } from "@matterlabs/hardhat-zksync-deploy";
 
-  console.log("Verifying contract...");
+import * as hre from "hardhat"
+import * as path from "path"
 
-  try {
-    await hre.run("verify:verify", {
-      address: contractAddress,
-      contract: "contracts/PayGateway.sol:PayGateway", 
-      constructorArguments: [[owner1, owner2], threshold],
-    });
-    console.log("Verification Successful!");
-  } catch (error) {
-    console.error("Verification Failed:", error);
-  }
+import * as dotenv from "dotenv"
+
+dotenv.config()
+
+export default async function(hre:any){
+  console.log("Deploying Gateway on zksync");
+  const wallet=new Wallet(process.env.WALLET_PRIVATE_KEY!);
+  const deployer=new Deployer(hre , wallet);
+
+
+  const artifact=await deployer.loadArtifact("MultiChainGateway");
+  const owners=[
+    wallet.address , "0x645145f71c22e2EBcD4fcf2c6D300b321cA37D3b" , "0x0fFDd42368714d1D7590778a27b714B594b9d9C3"
+  ]
+
+  const threshold=2;
+
+  const gateway=await deployer.deploy(artifact,[owners , threshold]);
+
+  const address= await gateway.getAddress();
+  console.log(`Success --- gateway Address: ${address}`);
+  
 }
-
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
