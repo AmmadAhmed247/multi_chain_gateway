@@ -1,8 +1,0 @@
-module.exports = [
-  [
-    "0x0fFDd42368714d1D7590778a27b714B594b9d9C3",
-    "0x645145f71c22e2EBcD4fcf2c6D300b321cA37D3b",
-    "0xe688b84b23f322a994A53dbF8E15FA82CDB71127"
-  ],
-  2
-]; 
